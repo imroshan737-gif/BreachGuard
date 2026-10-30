@@ -1,15 +1,30 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from app.core.validation import validate_target, TargetError
 from app.scanner.headers import check_security_headers
+from app.scanner.cookies import check_cookies
+from app.scanner.exposed_files import check_exposed_files
 
 app = FastAPI(title="BreachGuard")
+
+CHECKS = [
+    ("security headers", check_security_headers),
+    ("cookies", check_cookies),
+    ("exposed files", check_exposed_files),
+]
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
 class ScanRequest(BaseModel):
     url: str
-    authorized: bool  # user confirms they own / may test this site
+    authorized: bool
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/health")
@@ -26,5 +41,17 @@ def scan(req: ScanRequest):
     except TargetError as e:
         raise HTTPException(400, str(e))
 
-    findings = check_security_headers(url)
-    return {"target": url, "total": len(findings), "findings": [f.model_dump() for f in findings]}
+    findings, limitations = [], []
+    for name, check in CHECKS:
+        try:
+            findings.extend(check(url))
+        except Exception as e:
+            limitations.append(f"{name} check failed: {type(e).__name__}")
+
+    findings.sort(key=lambda f: SEVERITY_ORDER[f.severity.value])
+    return {
+        "target": url,
+        "total": len(findings),
+        "findings": [f.model_dump() for f in findings],
+        "limitations": limitations,
+    }
