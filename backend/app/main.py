@@ -1,29 +1,44 @@
-from fastapi import FastAPI, HTTPException
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.core.validation import validate_target, TargetError
-from app.scanner.headers import check_security_headers
-from app.scanner.cookies import check_cookies
-from app.scanner.exposed_files import check_exposed_files
-from app.scanner.js_secrets import check_js_secrets
+from app.core.validation import TargetError, validate_target
+from app.db.database import Base, engine, get_db
+from app.db.tables import FindingRow, ScanRow
+from app.scanner.runner import SEVERITY_ORDER
+from app.workers.tasks import run_scan
 
-app = FastAPI(title="BreachGuard")
 
-CHECKS = [
-    ("security headers", check_security_headers),
-    ("cookies", check_cookies),
-    ("exposed files", check_exposed_files),
-    ("JS secrets and source maps", check_js_secrets),
-    ("Supabase RLS", check_supabase_rls),
-]
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(engine)
+    yield
 
-SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+app = FastAPI(title="BreachGuard", lifespan=lifespan)
 
 
 class ScanRequest(BaseModel):
     url: str
     authorized: bool
+
+
+def _finding_dict(f: FindingRow) -> dict:
+    return {
+        "id": f.finding_id,
+        "title": f.title,
+        "severity": f.severity,
+        "confidence": f.confidence,
+        "url": f.url,
+        "description": f.description,
+        "evidence": f.evidence,
+        "remediation": f.remediation,
+    }
 
 
 @app.get("/", include_in_schema=False)
@@ -37,7 +52,7 @@ def health():
 
 
 @app.post("/scan")
-def scan(req: ScanRequest):
+def start_scan(req: ScanRequest, db: Session = Depends(get_db)):
     if not req.authorized:
         raise HTTPException(400, "You must confirm you are authorized to test this site")
     try:
@@ -45,17 +60,49 @@ def scan(req: ScanRequest):
     except TargetError as e:
         raise HTTPException(400, str(e))
 
-    findings, limitations = [], []
-    for name, check in CHECKS:
-        try:
-            findings.extend(check(url))
-        except Exception as e:
-            limitations.append(f"{name} check failed: {type(e).__name__}")
+    scan_id = str(uuid.uuid4())
+    db.add(ScanRow(id=scan_id, target=url, status="queued", total=0, limitations=[]))
+    db.commit()
 
-    findings.sort(key=lambda f: SEVERITY_ORDER[f.severity.value])
+    try:
+        run_scan.delay(scan_id)
+    except Exception:
+        scan = db.get(ScanRow, scan_id)
+        scan.status = "failed"
+        scan.limitations = ["Could not queue the scan (is Redis running?)"]
+        db.commit()
+        raise HTTPException(503, "Could not queue the scan. Is Redis running?")
+
+    return {"scan_id": scan_id, "status": "queued"}
+
+
+@app.get("/scans")
+def list_scans(db: Session = Depends(get_db)):
+    rows = db.scalars(select(ScanRow).order_by(ScanRow.created_at.desc()).limit(50)).all()
+    return [
+        {
+            "scan_id": r.id,
+            "target": r.target,
+            "status": r.status,
+            "created_at": r.created_at,
+            "total": r.total,
+        }
+        for r in rows
+    ]
+
+
+@app.get("/scan/{scan_id}")
+def get_scan(scan_id: str, db: Session = Depends(get_db)):
+    row = db.get(ScanRow, scan_id)
+    if not row:
+        raise HTTPException(404, "Scan not found")
+    findings = sorted(row.findings, key=lambda f: SEVERITY_ORDER[f.severity])
     return {
-        "target": url,
-        "total": len(findings),
-        "findings": [f.model_dump() for f in findings],
-        "limitations": limitations,
+        "scan_id": row.id,
+        "target": row.target,
+        "status": row.status,
+        "created_at": row.created_at,
+        "total": row.total,
+        "findings": [_finding_dict(f) for f in findings],
+        "limitations": row.limitations,
     }
