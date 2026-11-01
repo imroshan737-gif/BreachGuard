@@ -1,6 +1,7 @@
 from app.core.validation import TargetError, validate_target
 from app.db.database import SessionLocal
 from app.db.tables import FindingRow, ScanRow
+from app.scanner.preflight import check_reachable
 from app.scanner.runner import run_checks
 from app.workers.celery_app import celery_app
 
@@ -18,7 +19,17 @@ def run_scan(scan_id: str):
 
         try:
             url = validate_target(scan.target)
+
+            state, message = check_reachable(url)
+            if state == "fail":
+                scan.status = "failed"
+                scan.limitations = [message]
+                db.commit()
+                return
+
             findings, limitations, discovered = run_checks(url)
+            if state == "warn":
+                limitations = [message] + limitations
         except TargetError as e:
             scan.status = "failed"
             scan.limitations = [str(e)]

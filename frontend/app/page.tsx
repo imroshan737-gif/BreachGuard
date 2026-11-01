@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { explain } from "./explanations";
 
 const API = "http://127.0.0.1:8000";
 
@@ -53,12 +54,21 @@ export default function Home() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [infoId, setInfoId] = useState<string | null>(null);  
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setInfoId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   async function poll(id: string): Promise<boolean> {
@@ -205,34 +215,64 @@ export default function Home() {
           )}
 
           <div className="mt-4 space-y-3">
-            {scan.findings.map((f) => (
-              <details
-                key={f.id}
-                className="rounded border border-gray-700 p-3"
-              >
-                <summary className="cursor-pointer">
-                  <span
-                    className={`mr-2 rounded px-2 py-0.5 text-xs ${COLORS[f.severity]}`}
+            {scan.findings.map((f) => {
+              const info = explain(f.id);
+              const open = infoId === f.id;
+              return (
+                <div key={f.id} className="relative">
+                  <details className="rounded border border-gray-700 p-3">
+                    <summary className="cursor-pointer pr-10">
+                      <span
+                        className={`mr-2 rounded px-2 py-0.5 text-xs ${COLORS[f.severity]}`}
+                      >
+                        {f.severity}
+                      </span>
+                      <span className="mr-2 text-xs text-gray-400">
+                        {f.confidence}
+                      </span>
+                      {f.title}
+                    </summary>
+                    <div className="mt-3 space-y-2 text-sm">
+                      <p className="break-all text-gray-400">{f.url}</p>
+                      <p>{f.description}</p>
+                      <p>
+                        <b>Evidence:</b> {f.evidence}
+                      </p>
+                      <p>
+                        <b>Fix:</b> {f.remediation}
+                      </p>
+                    </div>
+                  </details>
+
+                  <button
+                    type="button"
+                    aria-label="What does this mean?"
+                    onClick={() => setInfoId(open ? null : f.id)}
+                    className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full border border-gray-500 text-xs italic text-gray-300 hover:bg-gray-700"
                   >
-                    {f.severity}
-                  </span>
-                  <span className="mr-2 text-xs text-gray-400">
-                    {f.confidence}
-                  </span>
-                  {f.title}
-                </summary>
-                <div className="mt-3 space-y-2 text-sm">
-                  <p className="break-all text-gray-400">{f.url}</p>
-                  <p>{f.description}</p>
-                  <p>
-                    <b>Evidence:</b> {f.evidence}
-                  </p>
-                  <p>
-                    <b>Fix:</b> {f.remediation}
-                  </p>
+                    i
+                  </button>
+
+                  {open && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-10"
+                        onClick={() => setInfoId(null)}
+                      />
+                      <div className="absolute right-2 top-9 z-20 w-72 rounded-lg border border-gray-600 bg-gray-900 p-3 text-sm shadow-xl">
+                        <p className="font-semibold">{info.title}</p>
+                        <p className="mt-2 text-gray-300">
+                          <b>What it means:</b> {info.simple}
+                        </p>
+                        <p className="mt-2 text-gray-300">
+                          <b>Why it matters:</b> {info.risk}
+                        </p>
+                      </div>
+                    </>
+                  )}
                 </div>
-              </details>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
