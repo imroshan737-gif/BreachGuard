@@ -15,6 +15,18 @@ type Finding = {
   remediation: string;
 };
 
+type Discovered = {
+  pages: string[];
+  forms: {
+    page: string;
+    action: string;
+    method: string;
+    inputs: { name: string; type: string }[];
+  }[];
+  endpoints: string[];
+};
+
+
 type Scan = {
   scan_id: string;
   target: string;
@@ -22,6 +34,7 @@ type Scan = {
   total: number;
   findings: Finding[];
   limitations: string[];
+  discovered?: Discovered;
 };
 
 const ORDER = ["critical", "high", "medium", "low", "info"];
@@ -86,6 +99,8 @@ export default function Home() {
     }
   }
 
+  const d = scan?.discovered;
+
   const counts = ORDER.map((s) => ({
     level: s,
     n: scan ? scan.findings.filter((f) => f.severity === s).length : 0,
@@ -139,6 +154,44 @@ export default function Home() {
               </span>
             ))}
           </div>
+
+          {d?.pages && (
+            <details className="mt-4 rounded border border-gray-700 p-3 text-sm">
+              <summary className="cursor-pointer">
+                Discovered: {d.pages.length} pages, {d.forms.length} forms,{" "}
+                {d.endpoints.length} API paths
+              </summary>
+              <ul className="mt-2 list-disc break-all pl-5">
+                {d.pages.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+              {d.forms.length > 0 && (
+                <>
+                  <p className="mt-3 font-semibold">Forms</p>
+                  <ul className="list-disc break-all pl-5">
+                    {d.forms.map((f, i) => (
+                      <li key={i}>
+                        {f.method.toUpperCase()} {f.action} (
+                        {f.inputs.map((x) => x.name || x.type).join(", ")})
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {d.endpoints.length > 0 && (
+                <>
+                  <p className="mt-3 font-semibold">API paths</p>
+                  <ul className="list-disc break-all pl-5">
+                    {d.endpoints.map((e) => (
+                      <li key={e}>{e}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </details>
+          )}
+
 
           {scan.limitations.length > 0 && (
             <div className="mt-4 rounded border border-yellow-600 p-3 text-sm text-yellow-300">

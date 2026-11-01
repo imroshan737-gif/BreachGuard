@@ -18,7 +18,7 @@ def run_scan(scan_id: str):
 
         try:
             url = validate_target(scan.target)
-            findings, limitations = run_checks(url)
+            findings, limitations, discovered = run_checks(url)
         except TargetError as e:
             scan.status = "failed"
             scan.limitations = [str(e)]
@@ -45,6 +45,7 @@ def run_scan(scan_id: str):
         ]
         scan.total = len(findings)
         scan.limitations = limitations
+        scan.discovered = discovered
         scan.status = "completed"
         db.commit()
     finally:

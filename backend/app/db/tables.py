@@ -19,6 +19,7 @@ class ScanRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     total: Mapped[int] = mapped_column(default=0)
     limitations: Mapped[list] = mapped_column(JSON, default=list)
+    discovered: Mapped[dict] = mapped_column(JSON, default=dict)
 
     findings: Mapped[list["FindingRow"]] = relationship(
         back_populates="scan", cascade="all, delete-orphan"
