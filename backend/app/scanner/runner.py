@@ -4,6 +4,8 @@ from app.scanner.crawler import crawl
 from app.scanner.exposed_files import check_exposed_files
 from app.scanner.headers import check_security_headers
 from app.scanner.js_secrets import check_js_secrets
+from app.scanner.cors import check_cors
+from app.scanner.firebase import check_firebase_rtdb
 
 CHECKS = [
     ("security headers", check_security_headers),
