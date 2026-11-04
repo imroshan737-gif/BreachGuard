@@ -1,11 +1,13 @@
 from app.scanner.baas import check_supabase_rls
+from app.scanner.browser_crawler import browser_crawl, merge_discovery
 from app.scanner.cookies import check_cookies
+from app.scanner.cors import check_cors
 from app.scanner.crawler import crawl
 from app.scanner.exposed_files import check_exposed_files
+from app.scanner.firebase import check_firebase_rtdb
+from app.scanner.grouping import group_header_findings
 from app.scanner.headers import check_security_headers
 from app.scanner.js_secrets import check_js_secrets
-from app.scanner.cors import check_cors
-from app.scanner.firebase import check_firebase_rtdb
 
 CHECKS = [
     ("security headers", check_security_headers),
@@ -13,23 +15,36 @@ CHECKS = [
     ("exposed files", check_exposed_files),
     ("JS secrets and source maps", check_js_secrets),
     ("Supabase RLS", check_supabase_rls),
+    ("CORS", check_cors),
+    ("Firebase database", check_firebase_rtdb),
 ]
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
 def run_checks(url: str):
     findings, limitations = [], []
-    discovered = {"pages": [], "forms": [], "endpoints": [], "scripts": []}
+    discovered = {
+        "pages": [], "forms": [], "endpoints": [], "scripts": [], "api_calls": []
+    }
 
     try:
         discovered = crawl(url)
-        if len(discovered["pages"]) <= 1:
-            limitations.append(
-                "Only 1 page was discovered. Links created by JavaScript "
-                "cannot be followed yet, so deeper pages were not mapped."
-            )
+        discovered.setdefault("api_calls", [])
     except Exception as e:
         limitations.append(f"crawler failed: {type(e).__name__}")
+
+    try:
+        discovered = merge_discovery(discovered, browser_crawl(url))
+    except Exception as e:
+        limitations.append(
+            f"Browser crawl unavailable ({type(e).__name__}), so pages "
+            "rendered by JavaScript were not mapped."
+        )
+
+    if len(discovered["pages"]) <= 1:
+        limitations.append(
+            "Only 1 page was discovered, so deeper pages were not mapped."
+        )
 
     for name, check in CHECKS:
         try:
@@ -37,5 +52,6 @@ def run_checks(url: str):
         except Exception as e:
             limitations.append(f"{name} check failed: {type(e).__name__}")
 
+    findings = group_header_findings(findings)
     findings.sort(key=lambda f: SEVERITY_ORDER[f.severity.value])
     return findings, limitations, discovered

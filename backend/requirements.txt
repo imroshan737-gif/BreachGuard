@@ -7,3 +7,4 @@ pytest
 sqlalchemy
 psycopg[binary]
 celery[redis]
+playwright
