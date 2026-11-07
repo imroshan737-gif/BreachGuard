@@ -7,7 +7,7 @@ from app.workers.celery_app import celery_app
 
 
 @celery_app.task(name="run_scan")
-def run_scan(scan_id: str):
+def run_scan(scan_id: str, active: bool = False):
     db = SessionLocal()
     try:
         scan = db.get(ScanRow, scan_id)
@@ -27,7 +27,7 @@ def run_scan(scan_id: str):
                 db.commit()
                 return
 
-            findings, limitations, discovered = run_checks(url)
+            findings, limitations, discovered = run_checks(url, active)
             if state == "warn":
                 limitations = [message] + limitations
         except TargetError as e:

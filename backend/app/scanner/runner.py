@@ -1,3 +1,5 @@
+from urllib.parse import urlparse
+
 from app.scanner.api_probe import probe_api_endpoints, supabase_tables_from_calls
 from app.scanner.baas import check_supabase_rls
 from app.scanner.browser_crawler import browser_crawl, merge_discovery
@@ -10,6 +12,7 @@ from app.scanner.grouping import group_header_findings
 from app.scanner.headers import check_security_headers
 from app.scanner.js_secrets import check_js_secrets
 from app.scanner.stack import detect_stack, stack_findings
+from app.scanner.zap_client import alerts_to_findings, run_zap
 
 CHECKS = [
     ("security headers", check_security_headers),
@@ -20,9 +23,10 @@ CHECKS = [
     ("Firebase database", check_firebase_rtdb),
 ]
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
-def run_checks(url: str):
+def run_checks(url: str, active: bool = False):
     findings, limitations = [], []
     discovered = {
         "pages": [], "forms": [], "endpoints": [],
@@ -74,6 +78,22 @@ def run_checks(url: str):
         findings.extend(stack_findings(stack, url))
     except Exception as e:
         limitations.append(f"stack detection failed: {type(e).__name__}")
+
+    if urlparse(url).hostname in LOCAL_HOSTS:
+        limitations.append(
+            "OWASP ZAP was skipped because it cannot reach local addresses "
+            "from its container."
+        )
+    else:
+        try:
+            alerts, notes = run_zap(url, active)
+            findings.extend(alerts_to_findings(alerts, url))
+            limitations.extend(notes)
+        except Exception as e:
+            limitations.append(
+                f"OWASP ZAP unavailable ({type(e).__name__}). "
+                "Is the zap container running?"
+            )
 
     findings = group_header_findings(findings)
     findings.sort(key=lambda f: SEVERITY_ORDER[f.severity.value])

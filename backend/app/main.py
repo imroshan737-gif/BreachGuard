@@ -1,8 +1,8 @@
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -34,6 +34,7 @@ app.add_middleware(
 class ScanRequest(BaseModel):
     url: str
     authorized: bool
+    active: bool = False
 
 
 def _finding_dict(f: FindingRow) -> dict:
@@ -73,7 +74,7 @@ def start_scan(req: ScanRequest, db: Session = Depends(get_db)):
     db.commit()
 
     try:
-        run_scan.delay(scan_id)
+        run_scan.delay(scan_id, req.active)
     except Exception:
         scan = db.get(ScanRow, scan_id)
         scan.status = "failed"
@@ -113,4 +114,5 @@ def get_scan(scan_id: str, db: Session = Depends(get_db)):
         "total": row.total,
         "findings": [_finding_dict(f) for f in findings],
         "limitations": row.limitations,
+        "discovered": row.discovered,
     }
