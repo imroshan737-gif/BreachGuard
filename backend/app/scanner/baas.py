@@ -53,7 +53,8 @@ def check_supabase_rls(url: str, extra_tables: set[str] | None = None) -> list[F
     findings: list[Finding] = []
 
     with httpx.Client(timeout=10, follow_redirects=False) as client:
-        info["tables"] |= set(extra_tables or set())        
+        info = extract_supabase_info("\n".join(_gather_js(url, client)))
+        info["tables"] |= set(extra_tables or set())
         if not (info["refs"] and info["anon_keys"] and info["tables"]):
             return findings
 

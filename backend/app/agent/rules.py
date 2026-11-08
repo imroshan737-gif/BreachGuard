@@ -14,6 +14,7 @@ BONUS = [
     ("FBP-", 15),
     ("API-", 10),
     ("STK-", -10),
+    ("ACC-", 25),
 ]
 TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 
@@ -36,6 +37,7 @@ REASONS = [
     ("HDR-", "Quick to fix, and one change closes several attack paths."),
     ("CKE-", "Weak cookie settings make login cookies easier to steal."),
     ("ZAP-", "Reported by the deep scanner. Open it to see where it was found."),
+    ("ACC-", "An admin-only area answered a lower-privileged identity."),
 ]
 
 

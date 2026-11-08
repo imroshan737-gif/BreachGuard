@@ -1,5 +1,6 @@
 from urllib.parse import urlparse
 
+from app.scanner.access_probe import check_access_control
 from app.scanner.api_probe import probe_api_endpoints, supabase_tables_from_calls
 from app.scanner.baas import check_supabase_rls
 from app.scanner.browser_crawler import browser_crawl, merge_discovery
@@ -26,12 +27,13 @@ SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
-def run_checks(url: str, active: bool = False):
+def run_checks(url: str, active: bool = False, identities: dict | None = None):
     findings, limitations = [], []
     discovered = {
         "pages": [], "forms": [], "endpoints": [],
         "scripts": [], "api_calls": [], "stack": [],
     }
+    identities = identities or {"anonymous": None}
 
     try:
         discovered = crawl(url)
@@ -66,6 +68,10 @@ def run_checks(url: str, active: bool = False):
         ),
         ("API endpoints", lambda: probe_api_endpoints(url, discovered)),
     ]
+    if len(identities) > 1:
+        follow_ups.append(
+            ("access control", lambda: check_access_control(url, discovered, identities))
+        )
     for name, check in follow_ups:
         try:
             findings.extend(check())

@@ -35,6 +35,11 @@ class ScanRequest(BaseModel):
     url: str
     authorized: bool
     active: bool = False
+    login_url: str | None = None
+    user_email: str | None = None
+    user_password: str | None = None
+    admin_email: str | None = None
+    admin_password: str | None = None
 
 
 def _finding_dict(f: FindingRow) -> dict:
@@ -69,12 +74,26 @@ def start_scan(req: ScanRequest, db: Session = Depends(get_db)):
     except TargetError as e:
         raise HTTPException(400, str(e))
 
+    auth = None
+    if req.login_url and req.user_email and req.user_password:
+        try:
+            validate_target(req.login_url)
+        except TargetError as e:
+            raise HTTPException(400, f"Login URL: {e}")
+        auth = {
+            "login_url": req.login_url,
+            "user_email": req.user_email,
+            "user_password": req.user_password,
+            "admin_email": req.admin_email,
+            "admin_password": req.admin_password,
+        }
+
     scan_id = str(uuid.uuid4())
     db.add(ScanRow(id=scan_id, target=url, status="queued", total=0, limitations=[]))
     db.commit()
 
     try:
-        run_scan.delay(scan_id, req.active)
+        run_scan.delay(scan_id, req.active, auth)
     except Exception:
         scan = db.get(ScanRow, scan_id)
         scan.status = "failed"

@@ -87,7 +87,7 @@ def alerts_to_findings(alerts: list[dict], url: str) -> list[Finding]:
 
 class _Zap:
     def __init__(self):
-        self.client = httpx.Client(base_url=ZAP_API_URL, timeout=30)
+        self.client = httpx.Client(base_url=ZAP_API_URL, timeout=120)
 
     def call(self, path: str, **params) -> dict:
         params["apikey"] = ZAP_API_KEY
