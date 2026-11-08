@@ -20,6 +20,7 @@ class ScanRow(Base):
     total: Mapped[int] = mapped_column(default=0)
     limitations: Mapped[list] = mapped_column(JSON, default=list)
     discovered: Mapped[dict] = mapped_column(JSON, default=dict)
+    analysis: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     findings: Mapped[list["FindingRow"]] = relationship(
         back_populates="scan", cascade="all, delete-orphan"

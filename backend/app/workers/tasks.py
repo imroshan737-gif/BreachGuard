@@ -1,3 +1,4 @@
+from app.agent.rules import analyze
 from app.core.validation import TargetError, validate_target
 from app.db.database import SessionLocal
 from app.db.tables import FindingRow, ScanRow
@@ -41,6 +42,15 @@ def run_scan(scan_id: str, active: bool = False):
             db.commit()
             return
 
+        analysis = None
+        try:
+            analysis = analyze(findings, discovered)
+        except Exception as e:
+            limitations.append(
+                f"Summary generation failed ({type(e).__name__}). "
+                "The scanner results are unaffected."
+            )
+
         scan.findings = [
             FindingRow(
                 finding_id=f.id,
@@ -57,6 +67,7 @@ def run_scan(scan_id: str, active: bool = False):
         scan.total = len(findings)
         scan.limitations = limitations
         scan.discovered = discovered
+        scan.analysis = analysis
         scan.status = "completed"
         db.commit()
     finally:

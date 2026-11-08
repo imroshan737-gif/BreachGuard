@@ -115,4 +115,5 @@ def get_scan(scan_id: str, db: Session = Depends(get_db)):
         "findings": [_finding_dict(f) for f in findings],
         "limitations": row.limitations,
         "discovered": row.discovered,
+        "analysis": row.analysis,
     }
