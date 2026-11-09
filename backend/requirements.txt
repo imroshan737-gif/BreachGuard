@@ -8,3 +8,6 @@ sqlalchemy
 psycopg[binary]
 celery[redis]
 playwright
+passlib[bcrypt]
+redis
+fakeredis

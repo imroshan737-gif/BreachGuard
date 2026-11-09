@@ -12,3 +12,4 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
 ZAP_API_URL = os.getenv("ZAP_API_URL", "http://127.0.0.1:8090")
 ZAP_API_KEY = os.getenv("ZAP_API_KEY", "")
+SESSION_SECRET = os.getenv("SESSION_SECRET", "dev-only-insecure")
