@@ -25,8 +25,25 @@ type Discovered = {
     inputs: { name: string; type: string }[];
   }[];
   endpoints: string[];
+  api_calls?: { url: string; method: string; same_origin: boolean }[];
+  stack?: string[];
 };
 
+type Analysis = {
+  summary: string;
+  top_priorities: { finding_id: string; reason: string }[];
+  per_finding: Record<
+    string,
+    {
+      explanation: string;
+      fix_snippet: string;
+      likely_false_positive: boolean;
+      note: string;
+    }
+  >;
+  related: { finding_ids: string[]; story: string }[];
+  model?: string;
+};
 
 type Scan = {
   scan_id: string;
@@ -36,6 +53,7 @@ type Scan = {
   findings: Finding[];
   limitations: string[];
   discovered?: Discovered;
+  analysis?: Analysis | null;
 };
 
 const ORDER = ["critical", "high", "medium", "low", "info"];
@@ -51,10 +69,19 @@ const COLORS: Record<string, string> = {
 export default function Home() {
   const [url, setUrl] = useState("");
   const [authorized, setAuthorized] = useState(false);
+  const [active, setActive] = useState(false);
   const [scan, setScan] = useState<Scan | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [infoId, setInfoId] = useState<string | null>(null);  
+  const [infoId, setInfoId] = useState<string | null>(null);
+
+  const [showAuth, setShowAuth] = useState(false);
+  const [loginUrl, setLoginUrl] = useState("");
+  const [userEmail, setUserEmail] = useState("");
+  const [userPassword, setUserPassword] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -83,12 +110,23 @@ export default function Home() {
   async function startScan() {
     setError("");
     setScan(null);
+    setInfoId(null);
     setBusy(true);
+    if (timer.current) clearInterval(timer.current);
     try {
       const res = await fetch(`${API}/scan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, authorized }),
+        body: JSON.stringify({
+          url,
+          authorized,
+          active,
+          login_url: loginUrl || undefined,
+          user_email: userEmail || undefined,
+          user_password: userPassword || undefined,
+          admin_email: adminEmail || undefined,
+          admin_password: adminPassword || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -110,11 +148,15 @@ export default function Home() {
   }
 
   const d = scan?.discovered;
+  const ai = scan?.analysis;
 
   const counts = ORDER.map((s) => ({
     level: s,
     n: scan ? scan.findings.filter((f) => f.severity === s).length : 0,
   }));
+
+  const titleOf = (id: string) =>
+    scan?.findings.find((f) => f.id === id)?.title ?? id;
 
   return (
     <main className="mx-auto max-w-4xl p-6 text-gray-100">
@@ -138,6 +180,71 @@ export default function Home() {
           />
           I own this website or have permission to test it.
         </label>
+        <label className="mt-2 flex items-start gap-2 text-sm text-gray-300">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+          />
+          <span>
+            Also run active tests (slower). This sends attack-style requests to
+            the site and may create junk entries in its forms. Only use it on a
+            site you own.
+          </span>
+        </label>
+
+        <button
+          type="button"
+          onClick={() => setShowAuth(!showAuth)}
+          className="mt-3 text-sm text-indigo-300 underline"
+        >
+          {showAuth ? "Hide" : "Test with a login (optional)"}
+        </button>
+
+        {showAuth && (
+          <div className="mt-2 space-y-2 rounded border border-gray-700 p-3 text-sm">
+            <p className="text-gray-400">
+              Use a dedicated test account, not a real person&apos;s password.
+              Credentials are used for this scan only and are not saved.
+            </p>
+            <input
+              className="w-full rounded border border-gray-600 bg-transparent p-2"
+              placeholder="Login page URL"
+              value={loginUrl}
+              onChange={(e) => setLoginUrl(e.target.value)}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                className="rounded border border-gray-600 bg-transparent p-2"
+                placeholder="Test user email"
+                value={userEmail}
+                onChange={(e) => setUserEmail(e.target.value)}
+              />
+              <input
+                type="password"
+                className="rounded border border-gray-600 bg-transparent p-2"
+                placeholder="Test user password"
+                value={userPassword}
+                onChange={(e) => setUserPassword(e.target.value)}
+              />
+              <input
+                className="rounded border border-gray-600 bg-transparent p-2"
+                placeholder="Admin test email (optional)"
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+              />
+              <input
+                type="password"
+                className="rounded border border-gray-600 bg-transparent p-2"
+                placeholder="Admin test password (optional)"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
         <button
           onClick={startScan}
           disabled={busy || !authorized || !url}
@@ -165,17 +272,73 @@ export default function Home() {
             ))}
           </div>
 
+          {d?.stack && d.stack.length > 0 && (
+            <p className="mt-3 text-sm text-gray-400">
+              Detected stack:{" "}
+              {d.stack.map((s) => (
+                <span
+                  key={s}
+                  className="mr-2 rounded border border-gray-600 px-2 py-0.5 text-xs text-gray-200"
+                >
+                  {s}
+                </span>
+              ))}
+            </p>
+          )}
+
+          {ai && (
+            <div className="mt-4 rounded-lg border border-indigo-500 bg-indigo-950/30 p-4 text-sm">
+              <p className="font-semibold text-indigo-300">
+                Summary{" "}
+                <span className="ml-1 text-xs font-normal text-gray-400">
+                  Written by BreachGuard&apos;s rule engine from the scan
+                  evidence. Severity comes from the scanner.
+                </span>
+              </p>
+              <p className="mt-2 text-gray-200">{ai.summary}</p>
+
+              {ai.top_priorities.length > 0 && (
+                <>
+                  <p className="mt-3 font-semibold">Fix these first</p>
+                  <ol className="list-decimal pl-5 text-gray-200">
+                    {ai.top_priorities.map((p) => (
+                      <li key={p.finding_id} className="mt-1">
+                        <b>{titleOf(p.finding_id)}</b>: {p.reason}
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+
+              {ai.related.length > 0 && (
+                <>
+                  <p className="mt-3 font-semibold">How findings connect</p>
+                  <ul className="list-disc pl-5 text-gray-200">
+                    {ai.related.map((r, i) => (
+                      <li key={i} className="mt-1">
+                        {r.story}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+
           {d?.pages && (
             <details className="mt-4 rounded border border-gray-700 p-3 text-sm">
               <summary className="cursor-pointer">
                 Discovered: {d.pages.length} pages, {d.forms.length} forms,{" "}
-                {d.endpoints.length} API paths
+                {d.endpoints.length} API paths, {d.api_calls?.length ?? 0} live
+                calls
               </summary>
+
               <ul className="mt-2 list-disc break-all pl-5">
                 {d.pages.map((p) => (
                   <li key={p}>{p}</li>
                 ))}
               </ul>
+
               {d.forms.length > 0 && (
                 <>
                   <p className="mt-3 font-semibold">Forms</p>
@@ -189,6 +352,7 @@ export default function Home() {
                   </ul>
                 </>
               )}
+
               {d.endpoints.length > 0 && (
                 <>
                   <p className="mt-3 font-semibold">API paths</p>
@@ -199,13 +363,28 @@ export default function Home() {
                   </ul>
                 </>
               )}
+
+              {d.api_calls && d.api_calls.length > 0 && (
+                <>
+                  <p className="mt-3 font-semibold">
+                    Calls the app makes while running
+                  </p>
+                  <ul className="list-disc break-all pl-5">
+                    {d.api_calls.map((c, i) => (
+                      <li key={i}>
+                        {c.method} {c.url}
+                        {c.same_origin ? "" : " (third party)"}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </details>
           )}
 
-
           {scan.limitations.length > 0 && (
             <div className="mt-4 rounded border border-yellow-600 p-3 text-sm text-yellow-300">
-              <b>Limitations:</b>
+              <b>{scan.status === "failed" ? "Scan failed:" : "Limitations:"}</b>
               <ul className="list-disc pl-5">
                 {scan.limitations.map((l, i) => (
                   <li key={i}>{l}</li>
@@ -218,6 +397,7 @@ export default function Home() {
             {scan.findings.map((f) => {
               const info = explain(f.id);
               const open = infoId === f.id;
+              const aiNote = ai?.per_finding?.[f.id];
               return (
                 <div key={f.id} className="relative">
                   <details className="rounded border border-gray-700 p-3">
@@ -241,6 +421,30 @@ export default function Home() {
                       <p>
                         <b>Fix:</b> {f.remediation}
                       </p>
+
+                      {aiNote && (
+                        <div className="rounded border border-indigo-500 bg-indigo-950/30 p-3">
+                          <p className="font-semibold text-indigo-300">
+                            For your site
+                            {aiNote.likely_false_positive && (
+                              <span className="ml-2 rounded bg-gray-600 px-2 py-0.5 text-xs font-normal text-white">
+                                may be expected
+                              </span>
+                            )}
+                          </p>
+                          <p className="mt-1 text-gray-200">
+                            {aiNote.explanation}
+                          </p>
+                          {aiNote.note && (
+                            <p className="mt-1 text-gray-300">{aiNote.note}</p>
+                          )}
+                          {aiNote.fix_snippet && (
+                            <pre className="mt-2 overflow-x-auto rounded bg-black p-2 text-xs text-gray-200">
+                              {aiNote.fix_snippet}
+                            </pre>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </details>
 

@@ -1,6 +1,12 @@
 export type Explanation = { title: string; simple: string; risk: string };
 
 const HEADERS: Record<string, Explanation> = {
+  group: {
+    title: "Missing security headers",
+    simple:
+      "Your site doesn't send several standard safety instructions that browsers look for. Think of them as small safety labels attached to every page.",
+    risk: "Each missing one removes a layer of protection against common attacks like script injection and clickjacking. They are quick to add together.",
+  },
   "content-security-policy": {
     title: "Missing Content-Security-Policy",
     simple:
@@ -63,13 +69,13 @@ const FILES: Record<string, Explanation> = {
   },
   git: {
     title: "Exposed .git folder",
-    simple:
-      "The hidden history folder of your code is publicly visible.",
+    simple: "The hidden history folder of your code is publicly visible.",
     risk: "Attackers can rebuild your source code and dig out old passwords from past versions.",
   },
   backup: {
     title: "Exposed database backup",
-    simple: "A copy of your database sits on your website where anyone can download it.",
+    simple:
+      "A copy of your database sits on your website where anyone can download it.",
     risk: "It may hold every user's private data.",
   },
 };
@@ -83,8 +89,7 @@ const OTHER: Record<string, Explanation> = {
   },
   service: {
     title: "Supabase master key exposed",
-    simple:
-      "The all-powerful database key is inside your public website code.",
+    simple: "The all-powerful database key is inside your public website code.",
     risk: "It skips all your access rules, so anyone could read, change or delete your whole database.",
   },
   anon: {
@@ -101,12 +106,52 @@ const OTHER: Record<string, Explanation> = {
   },
   table: {
     title: "Database table readable without login",
-    simple: "Anyone, even a stranger who isn't logged in, can read rows from one of your database tables.",
+    simple:
+      "Anyone, even a stranger who isn't logged in, can read rows from one of your database tables.",
     risk: "If that table holds private information, it's already exposed. If it's meant to be public, this is fine.",
   },
+  cors: {
+    title: "CORS is too open",
+    simple:
+      "Your server tells browsers that any website is allowed to read its responses.",
+    risk: "A malicious website could quietly read private data from a visitor who is logged in to your site.",
+  },
+  firebase: {
+    title: "Firebase database is public",
+    simple:
+      "Your Firebase database has no lock. Anyone who finds its address can read it.",
+    risk: "Everything stored there, such as user details or messages, can be viewed by strangers.",
+  },
+  api: {
+    title: "Data is open to anyone",
+    simple:
+      "One of your app's data addresses answers anyone who asks, even someone who isn't logged in.",
+    risk: "If that data is private (emails, user lists, admin info), strangers can read it just by visiting the address.",
+  },
+  stack: {
+    title: "Checklist for your tools",
+    simple:
+      "We recognised the tools your site is built with. This is a list of the mistakes people most often make with them, which a scan from the outside can't confirm.",
+    risk: "Nothing is wrong yet. Tick through the list, because these are the places where AI-built apps usually leak.",
+  },
+  zap: {
+    title: "Found by the deep scanner",
+    simple:
+      "A well-known open-source security scanner (OWASP ZAP) spotted a weakness while testing your site.",
+    risk: "These can range from small information leaks to real ways in for attackers. Open the card to see where it was found and how to fix it.",
+  },
+
+  acc: {
+    title: "Admin area not properly locked",
+    simple:
+      "Something that looks like it's only for admins also answered a normal (or logged-out) visitor.",
+    risk: "The page might hide the link for ordinary visitors, but the server behind it isn't checking who's allowed in. Anyone who finds the address can use it.",
+  },
+
   fallback: {
     title: "Security issue",
-    simple: "The scanner found something that could weaken your site's security.",
+    simple:
+      "The scanner found something that could weaken your site's security.",
     risk: "Open this finding to see the evidence and the recommended fix.",
   },
 };
@@ -125,5 +170,11 @@ export function explain(id: string): Explanation {
   if (id.startsWith("JS-SECRET")) return OTHER.secret;
   if (id.startsWith("JS-SOURCEMAP")) return OTHER.sourcemap;
   if (id.startsWith("SBP-")) return OTHER.table;
+  if (id.startsWith("CORS-")) return OTHER.cors;
+  if (id.startsWith("FBP-")) return OTHER.firebase;
+  if (id.startsWith("API-")) return OTHER.api;
+  if (id.startsWith("STK-")) return OTHER.stack;
+  if (id.startsWith("ZAP-")) return OTHER.zap;
+  if (id.startsWith("ACC-")) return OTHER.acc;
   return OTHER.fallback;
 }

@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: breachguard_dev
       POSTGRES_DB: breachguard
     ports:
-      - "5433:5432"   # 5433 on your PC, so it never clashes with a local Postgres
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 
@@ -15,5 +15,25 @@ services:
     ports:
       - "6379:6379"
 
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    command: >
+      zap.sh -daemon -host 0.0.0.0 -port 8090
+      -config api.key=${ZAP_API_KEY}
+      -config api.addrs.addr.name=.*
+      -config api.addrs.addr.regex=true
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks:
+      - scanner
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+          cpus: "1.5"
+
 volumes:
   pgdata:
+
+networks:
+  scanner:
