@@ -1,7 +1,8 @@
+import os
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
@@ -21,10 +22,26 @@ from app.db.tables import AuditRow, FindingRow, ScanRow, UserRow
 from app.scanner.runner import SEVERITY_ORDER
 from app.workers.tasks import run_scan
 
+# Scans started without a BreachGuard account are stored under this hidden user.
+GUEST_ID = "guest"
+
+# Set BREACHGUARD_ALLOW_GUESTS=0 in .env to require login (e.g. on a hosted deployment).
+ALLOW_GUESTS = os.getenv("BREACHGUARD_ALLOW_GUESTS", "1") == "1"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        if not db.get(UserRow, GUEST_ID):
+            db.add(
+                UserRow(
+                    id=GUEST_ID,
+                    email="guest@breachguard.local",
+                    password_hash="!",  # not a valid hash, so nobody can log in as guest
+                )
+            )
+            db.commit()
     yield
 
 
@@ -42,6 +59,7 @@ def get_current_user(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> UserRow:
+    """Login required (used for history and account routes)."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Not logged in")
     token = authorization.removeprefix("Bearer ").strip()
@@ -52,6 +70,19 @@ def get_current_user(
     if not user:
         raise HTTPException(401, "Not logged in")
     return user
+
+
+def get_optional_user(
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> UserRow | None:
+    """Login optional: returns None for guests instead of raising."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    user_id = get_user_id_from_token(authorization.removeprefix("Bearer ").strip())
+    if not user_id:
+        return None
+    return db.get(UserRow, user_id)
 
 
 class SignupRequest(BaseModel):
@@ -68,6 +99,7 @@ class ScanRequest(BaseModel):
     url: str
     authorized: bool
     active: bool = False
+    # Optional test account on the TARGET site (all of these may be omitted)
     login_url: str | None = None
     user_email: str | None = None
     user_password: str | None = None
@@ -116,7 +148,11 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
 def login(req: LoginRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     user = db.scalar(select(UserRow).where(UserRow.email == email))
-    if not user or not verify_password(req.password, user.password_hash):
+    if (
+        not user
+        or user.id == GUEST_ID
+        or not verify_password(req.password, user.password_hash)
+    ):
         raise HTTPException(401, "Incorrect email or password")
     return {"token": create_session(user.id), "email": user.email}
 
@@ -129,9 +165,18 @@ def me(user: UserRow = Depends(get_current_user)):
 @app.post("/scan")
 def start_scan(
     req: ScanRequest,
-    user: UserRow = Depends(get_current_user),
+    request: Request,
+    user: UserRow | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
+    if user is None and not ALLOW_GUESTS:
+        raise HTTPException(401, "Please log in to run a scan")
+
+    owner_id = user.id if user else GUEST_ID
+    client_ip = request.client.host if request.client else "unknown"
+    # Logged-in users are limited per account, guests per IP address.
+    quota_key = user.id if user else f"ip:{client_ip}"
+
     if not req.authorized:
         raise HTTPException(400, "You must confirm you are authorized to test this site")
     try:
@@ -139,10 +184,11 @@ def start_scan(
     except TargetError as e:
         raise HTTPException(400, str(e))
 
-    quota_error = check_and_consume(user.id, req.active)
+    quota_error = check_and_consume(quota_key, req.active)
     if quota_error:
         raise HTTPException(429, quota_error)
 
+    # Target-site test account is optional: only used when all three are given.
     auth = None
     if req.login_url and req.user_email and req.user_password:
         try:
@@ -158,8 +204,8 @@ def start_scan(
         }
 
     scan_id = str(uuid.uuid4())
-    db.add(ScanRow(id=scan_id, user_id=user.id, target=url, status="queued", total=0, limitations=[]))
-    db.add(AuditRow(user_id=user.id, scan_id=scan_id, target=url, active=req.active))
+    db.add(ScanRow(id=scan_id, user_id=owner_id, target=url, status="queued", total=0, limitations=[]))
+    db.add(AuditRow(user_id=owner_id, scan_id=scan_id, target=url, active=req.active))
     db.commit()
 
     try:
@@ -176,6 +222,7 @@ def start_scan(
 
 @app.get("/scans")
 def list_scans(user: UserRow = Depends(get_current_user), db: Session = Depends(get_db)):
+    """History is only for logged-in users; guest scans are never listed."""
     rows = db.scalars(
         select(ScanRow)
         .where(ScanRow.user_id == user.id)
@@ -197,11 +244,15 @@ def list_scans(user: UserRow = Depends(get_current_user), db: Session = Depends(
 @app.get("/scan/{scan_id}")
 def get_scan(
     scan_id: str,
-    user: UserRow = Depends(get_current_user),
+    user: UserRow | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     row = db.get(ScanRow, scan_id)
-    if not row or row.user_id != user.id:
+    if not row:
+        raise HTTPException(404, "Scan not found")
+    # Guest scans are viewable by anyone holding the (unguessable) scan id.
+    # Everyone else's scans are private to their owner.
+    if row.user_id != GUEST_ID and (user is None or row.user_id != user.id):
         raise HTTPException(404, "Scan not found")
     findings = sorted(row.findings, key=lambda f: SEVERITY_ORDER[f.severity])
     return {

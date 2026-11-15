@@ -2,7 +2,7 @@ from app.agent.rules import analyze
 from app.core.validation import TargetError, validate_target
 from app.db.database import SessionLocal
 from app.db.tables import FindingRow, ScanRow
-from app.scanner.auth_session import capture_session
+from app.scanner.auth_scanner import capture_session
 from app.scanner.preflight import check_reachable
 from app.scanner.runner import run_checks
 from app.workers.celery_app import celery_app
