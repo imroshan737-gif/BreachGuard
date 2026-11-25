@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { authHeaders, getEmail, getToken, login, logout, signup } from "./auth";
 import { explain } from "./explanations";
 
 const API = "http://127.0.0.1:8000";
@@ -66,7 +67,83 @@ const COLORS: Record<string, string> = {
   info: "bg-gray-500 text-white",
 };
 
+function AuthScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setError("");
+    setBusy(true);
+    try {
+      if (mode === "signup") {
+        await signup(email, password);
+      } else {
+        await login(email, password);
+      }
+      onLoggedIn();
+    } catch (e: any) {
+      setError(e.message ?? "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto max-w-sm p-6 text-gray-100">
+      <h1 className="text-3xl font-bold">BreachGuard</h1>
+      <p className="mt-1 text-gray-400">
+        Security scanner for vibe-coded websites.
+      </p>
+
+      <div className="mt-6 rounded-lg border border-gray-700 p-4">
+        <div className="mb-4 flex gap-2 text-sm">
+          <button
+            className={`rounded px-3 py-1 ${mode === "login" ? "bg-blue-600" : "bg-gray-700"}`}
+            onClick={() => setMode("login")}
+          >
+            Log in
+          </button>
+          <button
+            className={`rounded px-3 py-1 ${mode === "signup" ? "bg-blue-600" : "bg-gray-700"}`}
+            onClick={() => setMode("signup")}
+          >
+            Sign up
+          </button>
+        </div>
+
+        <input
+          className="w-full rounded border border-gray-600 bg-transparent p-2"
+          placeholder="Email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <input
+          type="password"
+          className="mt-2 w-full rounded border border-gray-600 bg-transparent p-2"
+          placeholder="Password (min 8 characters)"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <button
+          onClick={submit}
+          disabled={busy || !email || !password}
+          className="mt-4 w-full rounded bg-blue-600 px-4 py-2 font-medium text-white disabled:opacity-40"
+        >
+          {busy ? "Please wait..." : mode === "signup" ? "Create account" : "Log in"}
+        </button>
+        {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+      </div>
+    </main>
+  );
+}
+
 export default function Home() {
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [checkedAuth, setCheckedAuth] = useState(false);
+
   const [url, setUrl] = useState("");
   const [authorized, setAuthorized] = useState(false);
   const [active, setActive] = useState(false);
@@ -85,6 +162,11 @@ export default function Home() {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
+    setLoggedIn(!!getToken());
+    setCheckedAuth(true);
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
@@ -98,8 +180,18 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  function handleLogout() {
+    logout();
+    setLoggedIn(false);
+    setScan(null);
+  }
+
   async function poll(id: string): Promise<boolean> {
-    const res = await fetch(`${API}/scan/${id}`);
+    const res = await fetch(`${API}/scan/${id}`, { headers: authHeaders() });
+    if (res.status === 401) {
+      handleLogout();
+      return true;
+    }
     const data: Scan = await res.json();
     setScan(data);
     const done = data.status === "completed" || data.status === "failed";
@@ -116,7 +208,7 @@ export default function Home() {
     try {
       const res = await fetch(`${API}/scan`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
           url,
           authorized,
@@ -128,6 +220,11 @@ export default function Home() {
           admin_password: adminPassword || undefined,
         }),
       });
+      if (res.status === 401) {
+        handleLogout();
+        setBusy(false);
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         setError(data.detail ?? "Request failed");
@@ -147,6 +244,9 @@ export default function Home() {
     }
   }
 
+  if (!checkedAuth) return null;
+  if (!loggedIn) return <AuthScreen onLoggedIn={() => setLoggedIn(true)} />;
+
   const d = scan?.discovered;
   const ai = scan?.analysis;
 
@@ -160,10 +260,20 @@ export default function Home() {
 
   return (
     <main className="mx-auto max-w-4xl p-6 text-gray-100">
-      <h1 className="text-3xl font-bold">BreachGuard</h1>
-      <p className="mt-1 text-gray-400">
-        Security scanner for vibe-coded websites.
-      </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">BreachGuard</h1>
+          <p className="mt-1 text-gray-400">
+            Security scanner for vibe-coded websites.
+          </p>
+        </div>
+        <div className="text-right text-sm text-gray-400">
+          <p>{getEmail()}</p>
+          <button onClick={handleLogout} className="underline">
+            Log out
+          </button>
+        </div>
+      </div>
 
       <div className="mt-6 rounded-lg border border-gray-700 p-4">
         <input
